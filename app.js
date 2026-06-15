@@ -6,30 +6,19 @@
 //   ✓ Ayanamsa removed — IAU boundaries are tropical, no conversion needed
 //   ✓ wheel.js — buildWheelSVG() creates SVG celestial diagram
 //   ✓ interpretations.js — buildFullReading() + buildSynastryReading() dual-mode
-//   ✓ Oracle overlay, threshold screen, ⛎ 3-click trigger, TMI ad swap
-//   ✓ Credit system (earn/spend, 5 ad-views/day limit, localStorage)
+//   ✓ Oracle overlay, threshold screen, ⛎ 3-click trigger
+//   ✓ Credit system (purchase only, localStorage)
 //   ✓ Reading render (standard + oracle re-render on mode activate)
 //   ✓ Love Compatibility (synastry cross-aspects + buildSynastryReading)
 //   ✓ Quarterly Prediction (13 weekly JPL fetches, transit timeline)
-//   ✓ GA4 + AdSense script placeholders in index.html
-//   ✓ Ad slots: #adLeaderboard (below hero) + #adRect (between natal/current sky)
 //   ✓ Premium buttons (#synastryBtn, #quarterlyBtn) + credits UI
 //   ✓ Mobile media queries in style.css
 //   ✓ Oracle puzzle Layer 1 hint in Ophiuchus section
 //
 // PENDING / REMAINING:
-//   • watchAd(): still a stub — replace with real AdSense rewarded ad API call.
-//     On real completion callback: addCredits(AD_CREDIT_REWARD) + increment count.
-//     Docs: https://support.google.com/adsense/answer/9806868
 //   • Stripe cash purchase: earnOrBuyModal() shows "coming soon" — add Stripe link
 //     when payment account is ready
-//   • Fill real AdSense publisher ID in index.html:
-//       ca-pub-XXXXXXXXXX → your AdSense publisher ID (AdSense dashboard)
-//     GA4 ID G-WC611BCKGW is already live in all pages.
 //   • Test: run  python3 server.py 8765  then open http://localhost:8765
-//     Submit a chart, verify wheel renders, reading renders, credits bar shows,
-//     click ⛎ 3x, verify oracle overlay, click "Enter the Oracle",
-//     verify reading re-renders in oracle voice and ad slot swaps to TMI
 // ══════════════════════════════════════════════════════════════════════════════
 
 const TOTAL_DAYS = SIGNS.reduce((a,s) => a + s.days, 0);
@@ -50,8 +39,6 @@ function track(event, params) {
 }
 
 // ── Credit system ─────────────────────────────────────────────────────────────
-// Storage keys: xroads_credits (int), xroads_ad_date (ISO date), xroads_ad_count (int)
-const AD_DAILY_LIMIT = 1, AD_CREDIT_REWARD = 5;
 const CREDIT_COSTS = { suddenForecast: 30, synastry: 10, quarterly: 20 };
 
 // Credit purchase tiers — wired to Google Play Billing product IDs at launch
@@ -107,40 +94,10 @@ function showModal(title, body, confirmLabel, onConfirm, cancelLabel) {
   modal.onclick = (e) => { if (e.target === modal) close(); };
 }
 
-function watchAd() {
-  const today = new Date().toISOString().slice(0, 10);
-  const lastDate = localStorage.getItem('xroads_ad_date') || '';
-  let count = lastDate === today ? parseInt(localStorage.getItem('xroads_ad_count') || '0', 10) : 0;
-  if (count >= AD_DAILY_LIMIT) {
-    showModal('Come Back Tomorrow',
-      'You\'ve already earned your ' + AD_CREDIT_REWARD + ' free credits today.<br>One ad per day — come back tomorrow.',
-      'OK');
-    return;
-  }
-  // TODO: Replace body of this function with real AdSense rewarded ad API call.
-  // On real ad completion callback, call: addCredits(AD_CREDIT_REWARD) and increment count.
-  count++;
-  localStorage.setItem('xroads_ad_date', today);
-  localStorage.setItem('xroads_ad_count', String(count));
-  addCredits(AD_CREDIT_REWARD);
-  track('credits_earned_ad', { credits: AD_CREDIT_REWARD });
-  showModal('Credits Earned',
-    '+' + AD_CREDIT_REWARD + ' credits added.<br>' +
-    '<span style="color:var(--ash);font-size:.85rem">' + count + ' / ' + AD_DAILY_LIMIT + ' ad views today</span>',
-    'OK');
-}
-
 function earnOrBuyModal() {
-  const today = new Date().toISOString().slice(0, 10);
-  const lastDate = localStorage.getItem('xroads_ad_date') || '';
-  const count = lastDate === today ? parseInt(localStorage.getItem('xroads_ad_count') || '0', 10) : 0;
-  const canWatch = count < AD_DAILY_LIMIT;
   showModal(
     'Get Credits',
     '<div style="margin-bottom:1rem">Balance: <strong style="color:var(--gold)">' + getCredits() + ' credits</strong></div>' +
-    (canWatch
-      ? '<div style="margin-bottom:1.2rem">◇ <strong>Watch today\'s ad</strong> — +' + AD_CREDIT_REWARD + ' credits (1 per day)</div>'
-      : '<div style="margin-bottom:1.2rem;color:var(--ash)">◇ Ad credits claimed today — come back tomorrow</div>') +
     '<div style="font-family:\'DM Mono\',monospace;font-size:.75rem;color:var(--ash);margin-bottom:.6rem;letter-spacing:.05em">BUY CREDITS</div>' +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.3rem .75rem;margin-bottom:1rem">' +
     CREDIT_TIERS.map(t =>
@@ -149,26 +106,8 @@ function earnOrBuyModal() {
     ).join('') +
     '</div>' +
     '<div style="color:var(--ash);font-size:.78rem">In-app purchase via Google Play Billing (coming at launch)</div>',
-    canWatch ? 'Watch Ad (+' + AD_CREDIT_REWARD + ')' : 'OK',
-    canWatch ? watchAd : null,
-    canWatch ? 'Cancel' : null
+    'OK'
   );
-}
-
-// ── Oracle / TMI house ads ─────────────────────────────────────────────────────
-// Standard mode: .ad-slot shows AdSense. Oracle mode: swapAdsForOracle() replaces with TMI ads.
-// TMI appears ~67% of slots, MAESTRO ~33% — weighted by array size.
-const TMI_HOUSE_ADS = [
-  '<a class="house-ad house-ad-tmi" href="https://thessalonian.org" target="_blank" rel="noopener"><div class="house-ad-mark">Thessalonian Mandate Institute</div><div class="house-ad-sub">True knowledge. True calling. Enroll now.</div></a>',
-  '<a class="house-ad house-ad-tmi" href="https://thessalonian.org" target="_blank" rel="noopener"><div class="house-ad-mark">TMI — 508(c)(1)(a) Faith-Based Organization</div><div class="house-ad-sub">Education rooted in purpose.</div></a>',
-  '<a class="house-ad house-ad-maestro" href="#" target="_blank" rel="noopener"><div class="house-ad-mark">MAESTRO AI College</div><div class="house-ad-sub">Learn AI the right way.</div></a>',
-];
-
-function swapAdsForOracle() {
-  document.querySelectorAll('.ad-slot').forEach(slot => {
-    slot.innerHTML = TMI_HOUSE_ADS[Math.floor(Math.random() * TMI_HOUSE_ADS.length)];
-    slot.classList.add('oracle-ad');
-  });
 }
 
 // ── Interpretation reading render ──────────────────────────────────────────────
@@ -441,7 +380,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ── Credits UI init ────────────────────────────────────────────────────────
   updateCreditsUI();
-  document.getElementById('earnCreditsBtn')?.addEventListener('click', earnOrBuyModal);
 
   // ── Oracle trigger: click ⛎ in header 3 times ──────────────────────────────
   // No URL hash, no localStorage — must be discovered fresh each session.
@@ -458,7 +396,6 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('oracleOverlay')?.classList.add('hidden');
     document.body.dataset.mode = 'oracle';
     document.getElementById('oracleTrigger')?.classList.add('oracle-active');
-    swapAdsForOracle();
     track('oracle_unlocked');
     // Re-render reading in oracle voice if chart is already loaded
     if (_natalChart && typeof buildFullReading === 'function') {
@@ -932,9 +869,6 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="section-label" style="margin-top:2rem;margin-bottom:1rem">Natal Aspects</div>
       ${natalAspHTML}
 
-      <!-- Ad slot: between natal and current sky — AdSense standard / TMI oracle -->
-      <div class="ad-slot ad-rect" id="adRect"></div>
-
       <div class="current-sky-divider">
         <span>The Sky Right Now</span>
       </div>
@@ -997,8 +931,6 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('premiumBtns')?.classList.remove('hidden');
     track('chart_submitted');
 
-    // If oracle is already active (re-submit after unlock), swap ads again
-    if (document.body.dataset.mode === 'oracle') swapAdsForOracle();
   });
 
   // ══════════════════════════════════════════════════════════════════════════════
