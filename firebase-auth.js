@@ -1,4 +1,4 @@
-import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider,
+import { getAuth, onAuthStateChanged,
          createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, increment }
@@ -6,7 +6,6 @@ import { getFirestore, doc, getDoc, setDoc, updateDoc, increment }
 
 const auth = getAuth(window.__firebaseApp);
 const db   = getFirestore(window.__firebaseApp);
-const googleProvider = new GoogleAuthProvider();
 
 // ── Auth wall — blocks the app until user is signed in ────────────────────────
 const authWall    = document.getElementById('authWall');
@@ -77,11 +76,6 @@ export async function saveChart(chartData) {
 }
 
 // ── Sign-in handlers ──────────────────────────────────────────────────────────
-document.getElementById('googleSignInBtn')?.addEventListener('click', async () => {
-  try { await signInWithPopup(auth, googleProvider); }
-  catch(e) { showAuthError(e.message); }
-});
-
 document.getElementById('emailSignInBtn')?.addEventListener('click', async () => {
   const email = document.getElementById('authEmail').value.trim();
   const pass  = document.getElementById('authPassword').value;

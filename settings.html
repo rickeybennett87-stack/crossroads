@@ -52,8 +52,7 @@
 
   <div id="settingsAuthWall" class="auth-wall-s">
     <p>Sign in to view your account settings.</p>
-    <button class="auth-btn-s" id="settingsSignInBtn">Sign in with Google</button>
-    <div style="margin-top:1rem;font-family:'Cormorant Garamond',serif;font-size:0.9rem;color:#5a4a34;">or <a href="/" style="color:#7a6a54;">sign in at the main app</a></div>
+    <button class="auth-btn-s" id="settingsSignInBtn">Sign in</button>
   </div>
 
   <div id="settingsContent" class="hidden">
@@ -141,7 +140,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js";
-  import { getAuth, onAuthStateChanged, signInWithPopup, signOut, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
+  import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
   import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -153,10 +152,9 @@
     appId: "1:652043194486:web:63cc5e8d777a3ca2768f57"
   };
 
-  const app      = initializeApp(firebaseConfig, 'settings-page');
-  const auth     = getAuth(app);
-  const db       = getFirestore(app);
-  const provider = new GoogleAuthProvider();
+  const app  = initializeApp(firebaseConfig, 'settings-page');
+  const auth = getAuth(app);
+  const db   = getFirestore(app);
 
   onAuthStateChanged(auth, async user => {
     if (user) {
@@ -171,8 +169,7 @@
       document.getElementById('piEmail').textContent    = user.email;
       const providerIds = user.providerData.map(p => p.providerId);
       document.getElementById('piProvider').textContent =
-        providerIds.includes('google.com') ? 'Google Sign-In' :
-        providerIds.includes('password')   ? 'Email and password' : providerIds.join(', ');
+        providerIds.includes('password') ? 'Email and password' : providerIds.join(', ');
       try {
         const snap = await getDoc(doc(db, 'users', user.uid));
         const credits = snap.exists() ? (snap.data().credits || 0) : 0;
@@ -184,8 +181,8 @@
     }
   });
 
-  document.getElementById('settingsSignInBtn').addEventListener('click', async () => {
-    try { await signInWithPopup(auth, provider); } catch(e) {}
+  document.getElementById('settingsSignInBtn').addEventListener('click', () => {
+    window.location.href = '/';
   });
 
   document.getElementById('settingsSignOutBtn').addEventListener('click', async () => {

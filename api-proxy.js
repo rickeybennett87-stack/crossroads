@@ -53,7 +53,8 @@ async function _jplChartDirect(isoDate) {
       if (line.includes('$$SOE')) { inData = true; continue; }
       if (line.includes('$$EOE')) break;
       if (inData && line.trim()) {
-        for (const tok of line.split(/\s+/).slice(2)) {
+        for (const tok of line.split(/\s+/)) {
+          if (!tok || tok.includes(':') || tok.includes('-')) continue;
           const v = parseFloat(tok);
           if (!isNaN(v) && v >= 0 && v < 360) return v;
         }

@@ -1,5 +1,5 @@
 // Crossroads service worker — enables PWA install + offline shell
-const CACHE = 'crossroads-v1';
+const CACHE = 'crossroads-v2';
 const SHELL = [
   '/', '/index.html', '/style.css', '/app.js', '/api-proxy.js',
   '/boundaries.js', '/chart.js', '/wheel.js', '/interpretations.js',
