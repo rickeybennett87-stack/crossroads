@@ -1,10 +1,10 @@
 // Crossroads — chart calculation engine
-// Coordinate frame: JPL returns tropical ecliptic longitude. IAU boundaries are defined in
-// tropical ecliptic J2000.0 coordinates. No conversion needed — tropical in, IAU sign out.
+// The display uses Crossroads' longitude bands for signs. This is not a
+// two-dimensional, frame-aware IAU constellation lookup.
 
 function julianDay(date) {
-  let y = date.getFullYear(), m = date.getMonth() + 1;
-  const d = date.getDate() + (date.getHours() + date.getMinutes()/60 + date.getSeconds()/3600) / 24;
+  let y = date.getUTCFullYear(), m = date.getUTCMonth() + 1;
+  const d = date.getUTCDate() + (date.getUTCHours() + date.getUTCMinutes()/60 + date.getUTCSeconds()/3600) / 24;
   if (m <= 2) { y--; m += 12; }
   const A = Math.floor(y/100), B = 2 - A + Math.floor(A/4);
   return Math.floor(365.25*(y+4716)) + Math.floor(30.6001*(m+1)) + d + B - 1524.5;
@@ -92,9 +92,20 @@ function calcChartFromJPL(jplPositions, utcDate, latDeg, lonDeg) {
 
 // ── Fallback chart via Astronomy Engine ──────────────────────────────────────
 
+// Convert a local civil time and a signed UTC offset (in hours) to one instant.
+// Using minutes preserves non-integer offsets and handles midnight rollover.
+function civilTimeToUtc(year, month, day, hour, minute, utcOffsetHours) {
+  const civil = new Date(0);
+  civil.setUTCFullYear(year, month - 1, day);
+  civil.setUTCHours(hour, minute, 0, 0);
+  return new Date(civil.getTime() - Math.round(utcOffsetHours * 60) * 60000);
+}
+
 function calcChart(year, month, day, hour, minute, utcOffsetHours, latDeg, lonDeg) {
-  const utcHour   = hour - utcOffsetHours;
-  const utcDate   = new Date(Date.UTC(year, month-1, day, utcHour, minute, 0));
+  return calcChartAtUtc(civilTimeToUtc(year, month, day, hour, minute, utcOffsetHours), latDeg, lonDeg);
+}
+
+function calcChartAtUtc(utcDate, latDeg, lonDeg) {
   const astroTime = Astronomy.MakeTime(utcDate);
   const result    = {};
 

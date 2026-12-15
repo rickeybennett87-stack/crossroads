@@ -497,10 +497,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const [year, month, day]  = dateVal.split('-').map(Number);
     const [hour, minute]      = timeVal.split(':').map(Number);
-    const birthUTC = new Date(Date.UTC(year, month-1, day, hour-utcOffset, minute, 0));
+    const birthUTC = civilTimeToUtc(year, month, day, hour, minute, utcOffset);
 
     const currentUTC  = new Date();
-    const currentYear = currentUTC.getFullYear();
 
     // Show results section immediately with loading state
     const badge       = document.getElementById('jplBadge');
@@ -521,7 +520,7 @@ document.addEventListener('DOMContentLoaded', function() {
         apiJplChart(birthUTC.toISOString()),
         apiJplChart(currentUTC.toISOString()),
       ]);
-      if (!natalData.positions || !currentData.positions) throw new Error('empty positions');
+      if (!Object.keys(natalData.positions ?? {}).length || !Object.keys(currentData.positions ?? {}).length) throw new Error('empty positions');
 
       natalChart       = calcChartFromJPL(natalData.positions,   birthUTC,   birthLat,   birthLon);
       currentChart     = calcChartFromJPL(currentData.positions, currentUTC, currentLat, currentLon);
@@ -536,10 +535,9 @@ document.addEventListener('DOMContentLoaded', function() {
       dataSource = 'engine';
       try {
         natalChart   = calcChart(year, month, day, hour, minute, utcOffset, birthLat, birthLon);
-        currentChart = calcChart(currentYear, currentUTC.getMonth()+1, currentUTC.getDate(),
-                                 currentUTC.getHours(), currentUTC.getMinutes(), 0, currentLat, currentLon);
+        currentChart = calcChartAtUtc(currentUTC, currentLat, currentLon);
         badge.className = 'jpl-badge jpl-offline';
-        badge.textContent = '◌ NASA JPL unreachable — using Astronomy Engine (DE440 equivalent)';
+        badge.textContent = '◌ NASA JPL unavailable — using Astronomy Engine';
       } catch(e2) {
         chartOut.innerHTML = `<p style="color:var(--wine-light);font-family:'DM Mono',monospace;font-size:.8rem;">Error: ${e2.message}</p>`;
         return;
@@ -995,9 +993,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const lo = parseFloat(document.getElementById('sLon').value) || 0;
         const [yr, mo, dy] = dv.split('-').map(Number);
         const [hr, mn]     = tv.split(':').map(Number);
-        const bUTC = new Date(Date.UTC(yr, mo - 1, dy, hr - uo, mn, 0));
+        const bUTC = civilTimeToUtc(yr, mo, dy, hr, mn, uo);
         const jpl  = await apiJplChart(bUTC.toISOString());
-        if (!jpl.positions) throw new Error('JPL fetch failed');
+        if (!Object.keys(jpl.positions ?? {}).length) throw new Error('JPL fetch failed');
         const chartB = calcChartFromJPL(jpl.positions, bUTC, la, lo);
         const bPoints = {}, aPoints = {};
         const allIds = PLANETS.map(p => p.id);
