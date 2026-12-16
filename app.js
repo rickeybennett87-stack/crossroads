@@ -38,6 +38,11 @@ function track(event, params) {
   if (typeof gtag !== 'undefined') gtag('event', event, params || {});
 }
 
+// A premium report must not treat partial sky data as a complete result.
+function hasCompleteForecastPositions(positions) {
+  return PLANETS.every(({ id }) => Number.isFinite(positions?.[id]));
+}
+
 // ── Credit system ─────────────────────────────────────────────────────────────
 const CREDIT_COSTS = { suddenForecast: 30, synastry: 10, quarterly: 20 };
 
@@ -971,7 +976,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">UTC Offset</label>
-            <input type="number" id="sUtc" class="form-input" value="-6" min="-12" max="14" step="0.5">
+            <input type="number" id="sUtc" class="form-input" value="-6" min="-12" max="14" step="0.25">
           </div>
         </div>
         <button type="submit" class="submit-btn">Calculate Compatibility — 10 credits</button>
@@ -982,8 +987,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.getElementById('synastryForm').addEventListener('submit', async function(ev) {
       ev.preventDefault();
-      if (!spendCredits(CREDIT_COSTS.synastry)) { earnOrBuyModal(); return; }
+      if (getCredits() < CREDIT_COSTS.synastry) { earnOrBuyModal(); return; }
+      const submit = this.querySelector('button[type="submit"]');
+      if (submit.disabled) return;
       const out = document.getElementById('synastryOutput');
+      const natal = _natalChart;
+      if (!PLANETS.every(({ id }) => Number.isFinite(natal?.[id]?.tropicalLon))) {
+        out.textContent = 'A complete birth chart is needed for compatibility. No credits used.';
+        return;
+      }
+      submit.disabled = true;
       out.innerHTML = '<p style="color:var(--ash);font-family:\'DM Mono\',monospace;font-size:.8rem">⟳ Querying JPL…</p>';
       try {
         const dv = document.getElementById('sDate').value;
@@ -995,18 +1008,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const [hr, mn]     = tv.split(':').map(Number);
         const bUTC = civilTimeToUtc(yr, mo, dy, hr, mn, uo);
         const jpl  = await apiJplChart(bUTC.toISOString());
-        if (!Object.keys(jpl.positions ?? {}).length) throw new Error('JPL fetch failed');
+        if (!hasCompleteForecastPositions(jpl.positions)) throw new Error('Incomplete sky data');
         const chartB = calcChartFromJPL(jpl.positions, bUTC, la, lo);
         const bPoints = {}, aPoints = {};
         const allIds = PLANETS.map(p => p.id);
         const angles = ['Ascendant', 'MC', 'DSC', 'IC'];
         for (const id of allIds) {
           if (chartB[id])      bPoints[id] = chartB[id].tropicalLon;
-          if (_natalChart[id]) aPoints[id] = _natalChart[id].tropicalLon;
+          if (natal[id]) aPoints[id] = natal[id].tropicalLon;
         }
         for (const k of angles) {
           if (chartB[k])      bPoints[k] = chartB[k].tropicalLon;
-          if (_natalChart[k]) aPoints[k] = _natalChart[k].tropicalLon;
+          if (natal[k]) aPoints[k] = natal[k].tropicalLon;
         }
         const crossAspects = calcAspects(aPoints, bPoints);
         const mode = document.body.dataset.mode === 'oracle' ? 'oracle' : 'standard';
@@ -1016,7 +1029,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         html += '</div>';
         if (typeof buildSynastryReading === 'function') {
-          const sr = buildSynastryReading(_natalChart, chartB, crossAspects, mode);
+          const sr = buildSynastryReading(natal, chartB, crossAspects, mode);
           if (sr) {
             html += '<div class="reading-block" style="margin-top:1.5rem">';
             for (const k of ['attraction', 'friction', 'longTerm', 'moonEmotional', 'synthesis']) {
@@ -1025,12 +1038,19 @@ document.addEventListener('DOMContentLoaded', function() {
             html += '</div>';
           }
         }
+        if (!spendCredits(CREDIT_COSTS.synastry)) {
+          out.textContent = 'Not enough credits to open this result.';
+          earnOrBuyModal();
+          return;
+        }
         out.innerHTML = html;
-        track('synastry_run');
-      } catch (err) {
-        document.getElementById('synastryOutput').innerHTML =
-          `<p style="color:var(--wine-light);font-size:.8rem">Error: ${err.message}</p>`;
+      } catch {
+        out.textContent = 'Could not calculate compatibility with the available sky data. No credits used.';
+        return;
+      } finally {
+        submit.disabled = false;
       }
+      track('synastry_run');
     });
   });
 
@@ -1040,60 +1060,78 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('quarterlyBtn')?.addEventListener('click', async function() {
     if (!_natalChart) return;
     if (getCredits() < CREDIT_COSTS.quarterly) { earnOrBuyModal(); return; }
-    if (!spendCredits(CREDIT_COSTS.quarterly)) return;
     const sec = document.getElementById('quarterlySection');
-    if (!sec) return;
-    sec.classList.remove('hidden');
-    sec.innerHTML = '<div class="section-label" style="margin-top:2rem">Quarterly Prediction</div><div id="quarterlyProgress" class="quarterly-progress">Fetching weekly sky data (0/13)…</div><div id="quarterlyOutput"></div>';
-    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const mode = document.body.dataset.mode === 'oracle' ? 'oracle' : 'standard';
-    const now   = new Date();
-    const weeks = Array.from({ length: 13 }, (_, i) => {
-      const d = new Date(now);
-      d.setUTCDate(d.getUTCDate() + i * 7);
-      return d;
-    });
-    const nPoints = {};
-    for (const id of PLANETS.map(p => p.id)) if (_natalChart[id]) nPoints[id] = _natalChart[id].tropicalLon;
-    for (const k of ['Ascendant', 'MC']) if (_natalChart[k]) nPoints[k] = _natalChart[k].tropicalLon;
-    const results = [];
-    for (let i = 0; i < weeks.length; i++) {
-      const prog = document.getElementById('quarterlyProgress');
-      if (prog) prog.textContent = `Fetching weekly sky data (${i + 1}/${weeks.length})…`;
-      try {
-        const jpl = await apiJplChart(weeks[i].toISOString());
-        if (!jpl.positions) throw new Error('no positions');
-        const wc = calcChartFromJPL(jpl.positions, weeks[i], 0, 0);
-        const wPoints = {};
-        for (const id of PLANETS.map(p => p.id)) if (wc[id]) wPoints[id] = wc[id].tropicalLon;
-        results.push({ date: weeks[i], transits: calcAspects(wPoints, nPoints).slice(0, 5) });
-      } catch { results.push({ date: weeks[i], transits: [] }); }
-    }
-    const prog = document.getElementById('quarterlyProgress');
-    if (prog) prog.textContent = '';
-    let html = '<div class="quarterly-timeline">';
-    for (const w of results) {
-      const label = w.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      html += `<div class="quarterly-week"><div class="quarterly-week-label">Week of ${label}</div>`;
-      for (const t of w.transits) {
-        const nb = t.bodyB === 'Ascendant' ? '↑ ASC'
-                 : t.bodyB === 'MC' ? '⊕ MC'
-                 : `${planetSymbol(t.bodyB) || ''} ${t.bodyB}`;
-        const interp = (typeof TRANSIT_BY_PLANET !== 'undefined')
-          ? TRANSIT_BY_PLANET?.[t.bodyA]?.[t.name]?.[mode] : '';
-        html += `<div class="quarterly-transit">${planetSymbol(t.bodyA) || ''} ${t.bodyA} ${t.symbol} ${nb} <span class="tr-orb">${t.orb.toFixed(1)}°</span></div>`;
-        if (interp) html += `<div class="quarterly-transit-text">${interp}</div>`;
+    if (!sec || this.disabled) return;
+    this.disabled = true;
+    try {
+      sec.classList.remove('hidden');
+      sec.innerHTML = '<div class="section-label" style="margin-top:2rem">Quarterly Prediction</div><div id="quarterlyProgress" class="quarterly-progress">Fetching weekly sky data (0/13)…</div><div id="quarterlyOutput"></div>';
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const natal = _natalChart;
+      if (!PLANETS.every(({ id }) => Number.isFinite(natal[id]?.tropicalLon))) {
+        document.getElementById('quarterlyProgress').textContent = 'A complete birth chart is needed for this forecast. No credits used.';
+        return;
       }
-      if (!w.transits.length) html += '<div class="quarterly-transit" style="color:var(--ash)">No major aspects within orb</div>';
+      const mode = document.body.dataset.mode === 'oracle' ? 'oracle' : 'standard';
+      const now   = new Date();
+      const weeks = Array.from({ length: 13 }, (_, i) => {
+        const d = new Date(now);
+        d.setUTCDate(d.getUTCDate() + i * 7);
+        return d;
+      });
+      const nPoints = {};
+      for (const id of PLANETS.map(p => p.id)) if (natal[id]) nPoints[id] = natal[id].tropicalLon;
+      for (const k of ['Ascendant', 'MC']) if (natal[k]) nPoints[k] = natal[k].tropicalLon;
+      const results = [];
+      for (let i = 0; i < weeks.length; i++) {
+        const prog = document.getElementById('quarterlyProgress');
+        if (prog) prog.textContent = `Fetching weekly sky data (${i + 1}/${weeks.length})…`;
+        try {
+          const jpl = await apiJplChart(weeks[i].toISOString());
+          if (!hasCompleteForecastPositions(jpl.positions)) throw new Error('Incomplete weekly sky data');
+          const wc = calcChartFromJPL(jpl.positions, weeks[i], 0, 0);
+          const wPoints = {};
+          for (const id of PLANETS.map(p => p.id)) if (wc[id]) wPoints[id] = wc[id].tropicalLon;
+          results.push({ date: weeks[i], transits: calcAspects(wPoints, nPoints).slice(0, 5) });
+        } catch { results.push({ date: weeks[i], transits: [], unavailable: true }); }
+      }
+      const prog = document.getElementById('quarterlyProgress');
+      const incomplete = results.some(w => w.unavailable);
+      let html = '<div class="quarterly-timeline">';
+      for (const w of results) {
+        const label = w.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        html += `<div class="quarterly-week"><div class="quarterly-week-label">Week of ${label}</div>`;
+        for (const t of w.transits) {
+          const nb = t.bodyB === 'Ascendant' ? '↑ ASC'
+                   : t.bodyB === 'MC' ? '⊕ MC'
+                   : `${planetSymbol(t.bodyB) || ''} ${t.bodyB}`;
+          const interp = (typeof TRANSIT_BY_PLANET !== 'undefined')
+            ? TRANSIT_BY_PLANET?.[t.bodyA]?.[t.name]?.[mode] : '';
+          html += `<div class="quarterly-transit">${planetSymbol(t.bodyA) || ''} ${t.bodyA} ${t.symbol} ${nb} <span class="tr-orb">${t.orb.toFixed(1)}°</span></div>`;
+          if (interp) html += `<div class="quarterly-transit-text">${interp}</div>`;
+        }
+        if (w.unavailable) html += '<div class="quarterly-transit">Sky data unavailable for this week.</div>';
+        else if (!w.transits.length) html += '<div class="quarterly-transit" style="color:var(--ash)">No major aspects within orb</div>';
+        html += '</div>';
+      }
       html += '</div>';
+      const out = document.getElementById('quarterlyOutput');
+      if (incomplete) {
+        if (prog) prog.textContent = 'Some weeks could not be calculated. No credits used.';
+      } else if (!spendCredits(CREDIT_COSTS.quarterly)) {
+        if (prog) prog.textContent = 'Not enough credits to open this result.';
+        earnOrBuyModal();
+        return;
+      } else if (prog) prog.textContent = '';
+      out.innerHTML = html;
+      if (!incomplete) track('quarterly_run');
+    } finally {
+      this.disabled = false;
     }
-    html += '</div>';
-    document.getElementById('quarterlyOutput').innerHTML = html;
-    track('quarterly_run');
   });
 
   // ── Now Reading (scoped predictive) ────────────────────────────────────────
-  // Cost: 3 credits. Uses already-computed transitAspects — no extra JPL call.
+  // Uses already-computed transitAspects — no extra JPL call.
   // Shortcut URL /?quick=1 opens app directly; once chart is submitted this button appears.
   document.getElementById('suddenForecastBtn')?.addEventListener('click', function() {
     if (!_natalChart) return;
